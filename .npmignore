@@ -1,0 +1,30 @@
+# Development files
+src/
+tests/
+examples/
+*.test.ts
+*.spec.ts
+
+# Config files
+.eslintrc.json
+.prettierrc.json
+tsconfig.json
+vite.config.ts
+vitest.config.ts
+
+# Documentation
+*.md
+!README.md
+
+# Git
+.git/
+.gitignore
+
+# IDE
+.vscode/
+.idea/
+
+# Misc
+.DS_Store
+*.log
+
