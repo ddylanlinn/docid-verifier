@@ -1,5 +1,5 @@
-import { useState, useRef } from 'react';
-import { DocIdVerifier, type ITaiwanIdVerificationResult } from '@jko/docid-verifier';
+import React, { useState, useRef, type ChangeEvent, type DragEvent } from 'react';
+import { DocIdVerifier, type ITaiwanIdVerificationResult } from '../../src/index';
 
 // Initialize verifier outside component to reuse
 const verifier = new DocIdVerifier();
@@ -29,14 +29,14 @@ export default function App() {
     reader.readAsDataURL(file);
   };
 
-  const handleFileInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleFileInputChange = (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (file) {
       handleFileSelect(file);
     }
   };
 
-  const handleDrop = (e: React.DragEvent) => {
+  const handleDrop = (e: DragEvent) => {
     e.preventDefault();
     const file = e.dataTransfer.files[0];
     if (file) {
@@ -58,8 +58,8 @@ export default function App() {
       }
 
       // Verify document
-      const verificationResult = await verifier.verifyTaiwanId(selectedFile);
-      setResult(verificationResult);
+      const verificationResult = await verifier.verify(selectedFile);
+      setResult(verificationResult as ITaiwanIdVerificationResult);
     } catch (error) {
       alert(`驗證錯誤: ${error instanceof Error ? error.message : '未知錯誤'}`);
     } finally {
@@ -68,11 +68,9 @@ export default function App() {
   };
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-purple-500 to-indigo-600 py-12 px-4">
+    <div className="min-h-screen bg-gradient-to-br from-grey-100 to-indigo-600 py-12 px-4">
       <div className="max-w-2xl mx-auto bg-white rounded-2xl shadow-2xl p-8">
-        <h1 className="text-3xl font-bold text-gray-800 mb-2">🪪 證件驗證系統</h1>
-        <p className="text-gray-600 mb-8">上傳台灣身分證圖片進行驗證（POC 版本）</p>
-
+       
         {/* Upload Area */}
         <div
           className="border-3 border-dashed border-gray-300 rounded-xl p-12 text-center cursor-pointer hover:border-purple-500 hover:bg-purple-50 transition-all"
@@ -95,11 +93,7 @@ export default function App() {
         {/* Preview */}
         {previewUrl && (
           <div className="mt-6">
-            <img
-              src={previewUrl}
-              alt="Preview"
-              className="w-full rounded-lg shadow-md mb-4"
-            />
+            <img src={previewUrl} alt="Preview" className="w-full rounded-lg shadow-md mb-4" />
             <button
               onClick={handleVerify}
               disabled={verifying}
@@ -160,9 +154,9 @@ export default function App() {
             )}
 
             <div className="text-xs text-gray-600 mt-4">
-              處理時間：{result.metadata.processingTime}ms |
-              清晰度：{result.metadata.sharpness.toFixed(2)} |
-              尺寸：{result.metadata.width}x{result.metadata.height}
+              處理時間：{result.metadata.processingTime}ms | 清晰度：
+              {result.metadata.sharpness.toFixed(2)} | 尺寸：{result.metadata.width}x
+              {result.metadata.height}
             </div>
           </div>
         )}
@@ -170,4 +164,3 @@ export default function App() {
     </div>
   );
 }
-

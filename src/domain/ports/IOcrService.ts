@@ -27,18 +27,17 @@ export type ImageInput = string | Buffer | Blob | File | HTMLImageElement | HTML
  */
 export interface IOcrService {
   /**
-   * Extract text from an image
-   */
-  extractText(image: ImageInput): Promise<IOcrResult>;
-
-  /**
    * Initialize the OCR service (if needed)
    */
   initialize?(): Promise<void>;
+
+  /**
+   * Extract text from an image
+   */
+  extractText(image: ImageInput): Promise<IOcrResult>;
 
   /**
    * Cleanup resources (if needed)
    */
   terminate?(): Promise<void>;
 }
-

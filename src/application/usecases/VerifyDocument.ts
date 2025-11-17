@@ -1,6 +1,6 @@
 import type { IOcrService } from '../../domain/ports/IOcrService';
 import type { IImageProcessor } from '../../domain/ports/IImageProcessor';
-import { DocumentId, DocumentType } from '../../domain/entities/DocumentId';
+import { DocumentType } from '../../domain/entities/DocumentId';
 import { TaiwanIdValidator } from '../../domain/rules/TaiwanIdValidator';
 import type {
   IVerificationResult,
@@ -14,8 +14,7 @@ import type {
 export type ImageInput = string | Buffer | Blob | File | HTMLImageElement | HTMLCanvasElement;
 
 /**
- * Verify Document UseCase
- * Orchestrates the complete document verification flow
+ * Simplified Verify Document UseCase for POC
  */
 export class VerifyDocument {
   constructor(
@@ -24,66 +23,25 @@ export class VerifyDocument {
   ) {}
 
   /**
-   * Execute document verification
+   * Simplified: Direct OCR + validate
    */
   async execute(image: ImageInput): Promise<IVerificationResult> {
     const startTime = Date.now();
     const errors: IVerificationError[] = [];
 
     try {
-      // Step 1: Process and validate image
+      // 圖像處理
       const processedImage = await this.imageProcessor.processImage(image);
-
-      if (!processedImage.isValid) {
-        processedImage.errors.forEach((error) => {
-          const [code, ...messageParts] = error.split(': ');
-          errors.push({
-            code: code || 'IMAGE_VALIDATION_ERROR',
-            message: messageParts.join(': ') || error,
-          });
-        });
-      }
-
-      // Step 2: Enhance contrast for better OCR
-      let enhancedImage: ImageInput;
-      try {
-        enhancedImage = (await this.imageProcessor.enhanceContrast(image)) as ImageInput;
-      } catch {
-        // If enhancement fails, use original
-        enhancedImage = image;
-      }
-
-      // Step 3: Extract text using OCR
-      let ocrResult;
-      try {
-        ocrResult = await this.ocrService.extractText(enhancedImage);
-      } catch (error) {
-        errors.push({
-          code: 'OCR_FAILED',
-          message: error instanceof Error ? error.message : 'OCR extraction failed',
-        });
-
-        return {
-          isValid: false,
-          confidence: 0,
-          documentType: DocumentType.UNKNOWN,
-          errors,
-          metadata: {
-            width: processedImage.width,
-            height: processedImage.height,
-            aspectRatio: processedImage.aspectRatio,
-            sharpness: processedImage.sharpness,
-            processingTime: Date.now() - startTime,
-          },
-        };
-      }
-
-      // Step 4: Identify document type and validate
+      console.log('1. 圖像處理完成 ~ processedImage:', processedImage);
+      // OCR 提取識別及堤取
+      const ocrResult = await this.ocrService.extractText(image);
+      console.log('2. OCR 提取識別及堤取完成 ~ ocrResult:', ocrResult);
+      // 證件類型識別
       const documentType = this.identifyDocumentType(ocrResult.text);
+      console.log('3. 證件類型識別完成 ~ documentType:', documentType);
 
-      // Step 5: Type-specific validation
       if (documentType === DocumentType.TAIWAN_ID) {
-        return this.verifyTaiwanId(
+        return this.verifyTaiwanIdFromText(
           ocrResult.text,
           ocrResult.confidence,
           processedImage,
@@ -92,7 +50,6 @@ export class VerifyDocument {
         );
       }
 
-      // For other document types (not yet implemented)
       return {
         isValid: errors.length === 0,
         confidence: ocrResult.confidence,
@@ -109,7 +66,7 @@ export class VerifyDocument {
     } catch (error) {
       errors.push({
         code: 'VERIFICATION_ERROR',
-        message: error instanceof Error ? error.message : 'Unknown verification error',
+        message: error instanceof Error ? error.message : 'Unknown error',
       });
 
       return {
@@ -128,96 +85,15 @@ export class VerifyDocument {
     }
   }
 
-  /**
-   * Verify Taiwan ID specifically
-   */
-  async verifyTaiwanId(
-    image: ImageInput
-  ): Promise<ITaiwanIdVerificationResult> {
-    const startTime = Date.now();
-    const errors: IVerificationError[] = [];
-
-    try {
-      // Process image
-      const processedImage = await this.imageProcessor.processImage(image);
-
-      if (!processedImage.isValid) {
-        processedImage.errors.forEach((error) => {
-          const [code, ...messageParts] = error.split(': ');
-          errors.push({
-            code: code || 'IMAGE_VALIDATION_ERROR',
-            message: messageParts.join(': ') || error,
-          });
-        });
-      }
-
-      // Enhance and extract text
-      let enhancedImage: ImageInput;
-      try {
-        enhancedImage = (await this.imageProcessor.enhanceContrast(image)) as ImageInput;
-      } catch {
-        enhancedImage = image;
-      }
-
-      const ocrResult = await this.ocrService.extractText(enhancedImage);
-
-      // Verify Taiwan ID format
-      return this.verifyTaiwanId(
-        ocrResult.text,
-        ocrResult.confidence,
-        processedImage,
-        errors,
-        startTime
-      );
-    } catch (error) {
-      errors.push({
-        code: 'VERIFICATION_ERROR',
-        message: error instanceof Error ? error.message : 'Unknown verification error',
-      });
-
-      return {
-        isValid: false,
-        confidence: 0,
-        documentType: DocumentType.TAIWAN_ID,
-        errors,
-        metadata: {
-          width: 0,
-          height: 0,
-          aspectRatio: 0,
-          sharpness: 0,
-          processingTime: Date.now() - startTime,
-        },
-      };
-    }
-  }
-
-  /**
-   * Identify document type from extracted text
-   */
   private identifyDocumentType(text: string): DocumentType {
-    // Try to extract Taiwan ID pattern
     const taiwanIds = TaiwanIdValidator.extractFromText(text);
-    if (taiwanIds.length > 0) {
-      return DocumentType.TAIWAN_ID;
-    }
-
-    // Check for passport indicators (not implemented yet)
-    if (text.includes('PASSPORT') || text.includes('護照')) {
-      return DocumentType.PASSPORT;
-    }
-
-    // Check for driver license indicators (not implemented yet)
-    if (text.includes('駕照') || text.includes('DRIVER')) {
-      return DocumentType.DRIVER_LICENSE;
-    }
-
+    if (taiwanIds.length > 0) return DocumentType.TAIWAN_ID;
+    if (text.includes('PASSPORT') || text.includes('護照')) return DocumentType.PASSPORT;
+    if (text.includes('駕照') || text.includes('DRIVER')) return DocumentType.DRIVER_LICENSE;
     return DocumentType.UNKNOWN;
   }
 
-  /**
-   * Verify Taiwan ID with detailed validation
-   */
-  private verifyTaiwanId(
+  private verifyTaiwanIdFromText(
     extractedText: string,
     confidence: number,
     processedImage: { width: number; height: number; aspectRatio: number; sharpness: number },
@@ -225,14 +101,12 @@ export class VerifyDocument {
     startTime: number
   ): ITaiwanIdVerificationResult {
     const errors = [...existingErrors];
-
-    // Extract Taiwan ID from text
     const taiwanIds = TaiwanIdValidator.extractFromText(extractedText);
 
     if (taiwanIds.length === 0) {
       errors.push({
         code: 'NO_TAIWAN_ID_FOUND',
-        message: 'No valid Taiwan ID number pattern found in the document',
+        message: 'No valid Taiwan ID number pattern found',
       });
 
       return {
@@ -250,7 +124,6 @@ export class VerifyDocument {
       };
     }
 
-    // Validate the first found Taiwan ID
     const idNumber = taiwanIds[0];
     const validationResult = TaiwanIdValidator.validate(idNumber);
 
@@ -287,4 +160,3 @@ export class VerifyDocument {
     };
   }
 }
-

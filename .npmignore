@@ -9,8 +9,6 @@ examples/
 .eslintrc.json
 .prettierrc.json
 tsconfig.json
-vite.config.ts
-vitest.config.ts
 
 # Documentation
 *.md

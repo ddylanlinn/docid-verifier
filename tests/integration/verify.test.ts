@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll } from '@jest/globals';
 import { DocIdVerifier } from '../../src/presentation/DocIdVerifier';
 import { DocumentType } from '../../src/domain/entities/DocumentId';
 

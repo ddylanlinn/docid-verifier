@@ -1,8 +1,8 @@
-import { createWorker, type Worker, type RecognizeResult } from 'tesseract.js';
+import { createWorker, type Worker, type RecognizeResult, PSM } from 'tesseract.js';
 import type { IOcrService, IOcrResult, ImageInput } from '../../domain/ports/IOcrService';
 
 /**
- * Tesseract configuration
+ * Simplified Tesseract configuration for POC
  */
 export interface ITesseractConfig {
   lang?: string;
@@ -12,7 +12,7 @@ export interface ITesseractConfig {
 }
 
 /**
- * Tesseract.js adapter implementing IOcrService
+ * Simplified Tesseract adapter for POC
  */
 export class TesseractAdapter implements IOcrService {
   private worker: Worker | null = null;
@@ -21,39 +21,36 @@ export class TesseractAdapter implements IOcrService {
 
   constructor(config: ITesseractConfig = {}) {
     this.config = {
-      lang: config.lang || 'chi_tra+eng', // Traditional Chinese + English
+      lang: config.lang || 'chi_tra+eng',
       workerPath: config.workerPath,
-      langPath: config.langPath,
       corePath: config.corePath,
+      langPath: config.langPath,
     };
   }
 
-  /**
-   * Initialize Tesseract worker
-   */
   async initialize(): Promise<void> {
-    if (this.isInitialized && this.worker) {
-      return;
-    }
+    if (this.isInitialized && this.worker) return;
 
     try {
-      this.worker = await createWorker(this.config.lang, undefined, {
-        workerPath: this.config.workerPath,
-        langPath: this.config.langPath,
-        corePath: this.config.corePath,
-      });
+      const options: {
+        workerPath?: string;
+        langPath?: string;
+        corePath?: string;
+      } = {};
 
+      if (this.config.workerPath) options.workerPath = this.config.workerPath;
+      if (this.config.langPath) options.langPath = this.config.langPath;
+      if (this.config.corePath) options.corePath = this.config.corePath;
+
+      this.worker = await createWorker(this.config.lang, undefined, options);
       this.isInitialized = true;
     } catch (error) {
       throw new Error(
-        `Failed to initialize Tesseract worker: ${error instanceof Error ? error.message : 'Unknown error'}`
+        `Failed to initialize Tesseract: ${error instanceof Error ? error.message : 'Unknown'}`
       );
     }
   }
 
-  /**
-   * Extract text from image using Tesseract
-   */
   async extractText(image: ImageInput): Promise<IOcrResult> {
     if (!this.isInitialized || !this.worker) {
       await this.initialize();
@@ -64,9 +61,11 @@ export class TesseractAdapter implements IOcrService {
     }
 
     try {
-      const result: RecognizeResult = await this.worker.recognize(image);
+      const tesseractImage = this.convertImageForTesseract(image);
+      await this.worker.setParameters({ tessedit_pageseg_mode: PSM.AUTO });
 
-      // Extract words with bounding boxes
+      const result: RecognizeResult = await this.worker.recognize(tesseractImage);
+
       const words = result.data.words.map((word) => ({
         text: word.text,
         confidence: word.confidence,
@@ -84,10 +83,55 @@ export class TesseractAdapter implements IOcrService {
         words,
       };
     } catch (error) {
-      throw new Error(
-        `OCR extraction failed: ${error instanceof Error ? error.message : 'Unknown error'}`
-      );
+      throw new Error(`OCR failed: ${error instanceof Error ? error.message : 'Unknown'}`);
     }
+  }
+
+  /**
+   * Convert image input to a format Tesseract.js can handle
+   * Tesseract.js supports: File, Blob, HTMLImageElement, HTMLCanvasElement, base64 string, Buffer (Node.js)
+   */
+  private convertImageForTesseract(image: ImageInput): ImageInput {
+    const isBrowser = typeof window !== 'undefined';
+
+    // If it's already a supported type, return as-is
+    if (
+      typeof image === 'string' ||
+      image instanceof File ||
+      image instanceof Blob ||
+      image instanceof HTMLImageElement ||
+      image instanceof HTMLCanvasElement ||
+      (!isBrowser && typeof Buffer !== 'undefined' && Buffer.isBuffer(image))
+    ) {
+      return image;
+    }
+
+    // Handle ImageData (browser only) - convert to HTMLCanvasElement
+    if (isBrowser && typeof ImageData !== 'undefined') {
+      // Check if it's ImageData by checking for ImageData-specific properties
+      if (
+        'data' in image &&
+        'width' in image &&
+        'height' in image &&
+        image.data instanceof Uint8ClampedArray
+      ) {
+        const imageData = image as unknown as ImageData;
+        const canvas = document.createElement('canvas');
+        canvas.width = imageData.width;
+        canvas.height = imageData.height;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          throw new Error('Failed to get canvas context');
+        }
+        ctx.putImageData(imageData, 0, 0);
+        return canvas;
+      }
+    }
+
+    // If we can't convert it, throw an error
+    throw new Error(
+      `Unsupported image format. Tesseract.js supports File, Blob, HTMLImageElement, HTMLCanvasElement, base64 string, or Buffer (Node.js)`
+    );
   }
 
   /**
@@ -108,4 +152,3 @@ export class TesseractAdapter implements IOcrService {
     return this.isInitialized && this.worker !== null;
   }
 }
-
