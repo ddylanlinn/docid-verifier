@@ -26,7 +26,14 @@ export interface IImageQualityMetrics {
 /**
  * Image input types
  */
-export type ImageInput = string | Buffer | Blob | File | HTMLImageElement | HTMLCanvasElement;
+export type ImageInput =
+  | string
+  | Buffer
+  | Blob
+  | File
+  | HTMLImageElement
+  | HTMLCanvasElement
+  | ImageData;
 
 /**
  * Image Processor port interface

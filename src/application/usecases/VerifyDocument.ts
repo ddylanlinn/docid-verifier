@@ -34,7 +34,7 @@ export class VerifyDocument {
       const processedImage = await this.imageProcessor.processImage(image);
       console.log('1. 圖像處理完成 ~ processedImage:', processedImage);
       // OCR 提取識別及堤取
-      const ocrResult = await this.ocrService.extractText(image);
+      const ocrResult = await this.ocrService.extractText(processedImage.data);
       console.log('2. OCR 提取識別及堤取完成 ~ ocrResult:', ocrResult);
       // 證件類型識別
       const documentType = this.identifyDocumentType(ocrResult.text);

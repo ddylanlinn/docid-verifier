@@ -1,10 +1,7 @@
 import { TesseractAdapter, type ITesseractConfig } from '../infrastructure/ocr/TesseractAdapter';
 import { ImageProcessor } from '../infrastructure/image/ImageProcessor';
 import { VerifyDocument } from '../application/usecases/VerifyDocument';
-import type {
-  IVerificationResult,
-  ITaiwanIdVerificationResult,
-} from '../application/types/VerificationResult';
+import type { IVerificationResult } from '../application/types/VerificationResult';
 
 export type ImageInput = string | Buffer | Blob | File | HTMLImageElement | HTMLCanvasElement;
 
@@ -42,11 +39,6 @@ export class DocIdVerifier {
     return this.verifyUseCase.execute(image);
   }
 
-  async verifyTaiwanId(image: ImageInput): Promise<ITaiwanIdVerificationResult> {
-    await this.ensureInitialized();
-    return this.verifyUseCase.verifyTaiwanId(image);
-  }
-
   async terminate(): Promise<void> {
     await this.ocrService.terminate();
     this.isInitialized = false;
@@ -62,4 +54,3 @@ export class DocIdVerifier {
     }
   }
 }
-

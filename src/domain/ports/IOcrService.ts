@@ -19,7 +19,14 @@ export interface IOcrResult {
 /**
  * Image data input for OCR
  */
-export type ImageInput = string | Buffer | Blob | File | HTMLImageElement | HTMLCanvasElement;
+export type ImageInput =
+  | string
+  | Buffer
+  | Blob
+  | File
+  | HTMLImageElement
+  | HTMLCanvasElement
+  | ImageData;
 
 /**
  * OCR Service port interface

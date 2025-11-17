@@ -38,6 +38,7 @@
   "author": "JKO",
   "license": "MIT",
   "dependencies": {
+    "@techstark/opencv-js": "^4.12.0-release.1",
     "tesseract.js": "^5.0.4"
   },
   "devDependencies": {
