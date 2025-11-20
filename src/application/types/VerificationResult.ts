@@ -16,6 +16,7 @@ export interface IVerificationResult {
   confidence: number;
   documentType: DocumentType;
   errors: IVerificationError[];
+  rawText?: string;
   extractedData?: Record<string, unknown>;
   metadata: {
     width: number;

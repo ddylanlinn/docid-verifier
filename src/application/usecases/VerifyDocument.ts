@@ -54,6 +54,7 @@ export class VerifyDocument {
         isValid: errors.length === 0,
         confidence: ocrResult.confidence,
         documentType,
+        rawText: ocrResult.text,
         errors,
         metadata: {
           width: processedImage.width,
@@ -73,6 +74,7 @@ export class VerifyDocument {
         isValid: false,
         confidence: 0,
         documentType: DocumentType.UNKNOWN,
+        rawText: '',
         errors,
         metadata: {
           width: 0,
@@ -113,6 +115,7 @@ export class VerifyDocument {
         isValid: false,
         confidence,
         documentType: DocumentType.TAIWAN_ID,
+        rawText: extractedText,
         errors,
         metadata: {
           width: processedImage.width,
@@ -145,6 +148,7 @@ export class VerifyDocument {
       isValid: validationResult.isValid && errors.length === 0,
       confidence,
       documentType: DocumentType.TAIWAN_ID,
+      rawText: extractedText,
       errors,
       extractedData: {
         idNumber: validationResult.idNumber,

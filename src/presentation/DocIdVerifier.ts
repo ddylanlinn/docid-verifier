@@ -1,13 +1,17 @@
 import { TesseractAdapter, type ITesseractConfig } from '../infrastructure/ocr/TesseractAdapter';
-import { ImageProcessor } from '../infrastructure/image/ImageProcessor';
+import { VisionAdapter, type IVisionConfig } from '../infrastructure/ocr/VisionAdapter';
+import { ImageProcessor, type EnhancementMode } from '../infrastructure/image/ImageProcessor';
 import { VerifyDocument } from '../application/usecases/VerifyDocument';
 import type { IVerificationResult } from '../application/types/VerificationResult';
+import type { IOcrService } from '../domain/ports/IOcrService';
 
 export type ImageInput = string | Buffer | Blob | File | HTMLImageElement | HTMLCanvasElement;
 
 export interface IVerifierConfig {
-  ocrProvider?: 'tesseract' | 'custom';
+  ocrProvider?: 'tesseract' | 'vision' | 'custom';
   tesseractConfig?: ITesseractConfig;
+  visionConfig?: IVisionConfig;
+  enhancementMode?: EnhancementMode; // 'none' | 'opencv' | 'canvas'
 }
 
 /**
@@ -15,22 +19,50 @@ export interface IVerifierConfig {
  */
 export class DocIdVerifier {
   private verifyUseCase: VerifyDocument;
-  private ocrService: TesseractAdapter;
+  private ocrService: IOcrService;
+  private imageProcessor: ImageProcessor;
   private isInitialized = false;
 
   constructor(config: IVerifierConfig = {}) {
-    if (config.ocrProvider === 'custom') {
-      throw new Error('Custom OCR provider not implemented');
+    const ocrProvider = config.ocrProvider || 'tesseract';
+    const enhancementMode = config.enhancementMode || 'none';
+
+    // Initialize OCR service based on provider
+    if (ocrProvider === 'vision') {
+      if (!config.visionConfig) {
+        throw new Error('visionConfig is required when using vision OCR provider');
+      }
+      this.ocrService = new VisionAdapter(config.visionConfig);
+      console.log('💫 use Vision API');
+    } else {
+      // Default to Tesseract
+      this.ocrService = new TesseractAdapter(config.tesseractConfig);
+      console.log('💫 use Tesseract');
     }
 
-    this.ocrService = new TesseractAdapter(config.tesseractConfig);
-    const imageProcessor = new ImageProcessor();
-    this.verifyUseCase = new VerifyDocument(imageProcessor, this.ocrService);
+    this.imageProcessor = new ImageProcessor(enhancementMode);
+    this.verifyUseCase = new VerifyDocument(this.imageProcessor, this.ocrService);
+  }
+
+  /**
+   * 動態設置圖像增強模式
+   */
+  setEnhancementMode(mode: EnhancementMode): void {
+    this.imageProcessor.setEnhancementMode(mode);
+  }
+
+  /**
+   * 取得當前圖像增強模式
+   */
+  getEnhancementMode(): EnhancementMode {
+    return this.imageProcessor.getEnhancementMode();
   }
 
   async initialize(): Promise<void> {
     if (this.isInitialized) return;
-    await this.ocrService.initialize();
+    if (this.ocrService.initialize) {
+      await this.ocrService.initialize();
+    }
     this.isInitialized = true;
   }
 
@@ -40,7 +72,9 @@ export class DocIdVerifier {
   }
 
   async terminate(): Promise<void> {
-    await this.ocrService.terminate();
+    if (this.ocrService.terminate) {
+      await this.ocrService.terminate();
+    }
     this.isInitialized = false;
   }
 

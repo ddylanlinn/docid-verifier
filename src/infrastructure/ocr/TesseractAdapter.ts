@@ -62,7 +62,10 @@ export class TesseractAdapter implements IOcrService {
 
     try {
       const tesseractImage = this.convertImageForTesseract(image);
-      await this.worker.setParameters({ tessedit_pageseg_mode: PSM.AUTO });
+      await this.worker.setParameters({
+        tessedit_pageseg_mode: PSM.AUTO,
+        // tessedit_char_whitelist: 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789民國年月日',
+      });
 
       const result: RecognizeResult = await this.worker.recognize(tesseractImage);
 
@@ -129,9 +132,8 @@ export class TesseractAdapter implements IOcrService {
     }
 
     // If we can't convert it, throw an error
-    throw new Error(
-      `Unsupported image format. Tesseract.js supports File, Blob, HTMLImageElement, HTMLCanvasElement, base64 string, or Buffer (Node.js)`
-    );
+    const errorMsg = `Unsupported image format. Received type: ${typeof image}, constructor: ${image?.constructor?.name}. Tesseract.js supports File, Blob, HTMLImageElement, HTMLCanvasElement, base64 string, or Buffer (Node.js)`;
+    throw new Error(errorMsg);
   }
 
   /**

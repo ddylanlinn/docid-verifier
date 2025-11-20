@@ -1,10 +1,26 @@
 import React, { useState, useEffect, useRef, type ChangeEvent, type DragEvent } from 'react';
-import { DocIdVerifier, type ITaiwanIdVerificationResult } from '../../src/index';
+import {
+  DocIdVerifier,
+  type ITaiwanIdVerificationResult,
+  type EnhancementMode,
+} from '../../src/index';
 import { ImageProcessor } from '../../src/infrastructure/image/ImageProcessor';
 import { TesseractAdapter } from '../../src/infrastructure/ocr/TesseractAdapter';
 
 // Initialize services
-const verifier = new DocIdVerifier();
+const verifier = new DocIdVerifier({
+  // ocrProvider: 'tesseract',
+  // tesseractConfig: {
+  //   lang: 'chi_tra+eng',
+  // },
+  // enhancementMode: 'opencv',
+  // Vision API
+  ocrProvider: 'vision',
+  visionConfig: {
+    apiKey: '',
+    languageHints: ['zh-TW', 'en'],
+  },
+});
 const imageProcessor = new ImageProcessor();
 const ocrService = new TesseractAdapter({ lang: 'chi_tra+eng' });
 let isInitialized = false;
@@ -14,14 +30,24 @@ interface ComparisonData {
     confidence: number;
     text: string;
     imageUrl: string;
+    result?: ITaiwanIdVerificationResult;
   };
-  enhanced: {
+  opencv: {
     confidence: number;
     text: string;
     imageUrl: string;
-    method: string;
+    result?: ITaiwanIdVerificationResult;
   };
-  improvement: number;
+  canvas: {
+    confidence: number;
+    text: string;
+    imageUrl: string;
+    result?: ITaiwanIdVerificationResult;
+  };
+  improvements: {
+    opencv: number;
+    canvas: number;
+  };
 }
 
 export default function App() {
@@ -31,6 +57,7 @@ export default function App() {
   const [result, setResult] = useState<ITaiwanIdVerificationResult | null>(null);
   const [comparisonMode, setComparisonMode] = useState(false);
   const [comparisonData, setComparisonData] = useState<ComparisonData | null>(null);
+  const [enhancementMode, setEnhancementMode] = useState<EnhancementMode>('none');
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const handleFileSelect = (file: File) => {
@@ -80,6 +107,9 @@ export default function App() {
         isInitialized = true;
       }
 
+      // 設置圖像增強模式
+      verifier.setEnhancementMode(enhancementMode);
+
       if (comparisonMode) {
         // 對比模式：比較原始 vs 增強
         await runComparison();
@@ -98,43 +128,76 @@ export default function App() {
   const runComparison = async () => {
     if (!selectedFile) return;
 
-    // 1. 原始圖片 OCR
-    const originalResult = await ocrService.extractText(selectedFile);
-
-    // 2. 處理並增強圖片
-    const processedImage = await imageProcessor.processImage(selectedFile);
-
-    // 3. 增強圖片 OCR
-    const enhancedResult = await ocrService.extractText(processedImage.data);
-
-    // 4. 將增強後的 ImageData 轉換為 data URL 以便顯示
-    let enhancedImageUrl = previewUrl || '';
-    if (processedImage.data instanceof ImageData) {
+    // Helper function: 將 ImageData 轉為 Data URL
+    const imageDataToDataUrl = (imageData: ImageData): string => {
       const canvas = document.createElement('canvas');
-      canvas.width = processedImage.width;
-      canvas.height = processedImage.height;
+      canvas.width = imageData.width;
+      canvas.height = imageData.height;
       const ctx = canvas.getContext('2d');
       if (ctx) {
-        ctx.putImageData(processedImage.data, 0, 0);
-        enhancedImageUrl = canvas.toDataURL();
+        ctx.putImageData(imageData, 0, 0);
+        return canvas.toDataURL('image/png');
       }
-    }
+      return '';
+    };
 
-    const improvement = enhancedResult.confidence - originalResult.confidence;
+    // 1. 原始圖片：不做任何處理
+    verifier.setEnhancementMode('none');
+    const originalVerification = await verifier.verify(selectedFile);
+
+    // 2. OpenCV 增強
+    imageProcessor.setEnhancementMode('opencv');
+    const opencvProcessed = await imageProcessor.processImage(selectedFile);
+    const opencvImageUrl =
+      opencvProcessed.data instanceof ImageData
+        ? imageDataToDataUrl(opencvProcessed.data)
+        : previewUrl || '';
+
+    verifier.setEnhancementMode('opencv');
+    const opencvVerification = opencvImageUrl
+      ? await verifier.verify(opencvImageUrl)
+      : originalVerification;
+
+    // 3. Canvas API 增強
+    imageProcessor.setEnhancementMode('canvas');
+    const canvasProcessed = await imageProcessor.processImage(selectedFile);
+    const canvasImageUrl =
+      canvasProcessed.data instanceof ImageData
+        ? imageDataToDataUrl(canvasProcessed.data)
+        : previewUrl || '';
+
+    verifier.setEnhancementMode('canvas');
+    const canvasVerification = canvasImageUrl
+      ? await verifier.verify(canvasImageUrl)
+      : originalVerification;
+
+    // 計算改進幅度
+    const opencvImprovement = opencvVerification.confidence - originalVerification.confidence;
+    const canvasImprovement = canvasVerification.confidence - originalVerification.confidence;
 
     setComparisonData({
       original: {
-        confidence: originalResult.confidence,
-        text: originalResult.text,
+        confidence: originalVerification.confidence,
+        text: originalVerification.rawText || '',
         imageUrl: previewUrl || '',
+        result: originalVerification as ITaiwanIdVerificationResult,
       },
-      enhanced: {
-        confidence: enhancedResult.confidence,
-        text: enhancedResult.text,
-        imageUrl: enhancedImageUrl,
-        method: processedImage.data instanceof ImageData ? 'OpenCV/Canvas' : 'None',
+      opencv: {
+        confidence: opencvVerification.confidence,
+        text: opencvVerification.rawText || '',
+        imageUrl: opencvImageUrl,
+        result: opencvVerification as ITaiwanIdVerificationResult,
       },
-      improvement,
+      canvas: {
+        confidence: canvasVerification.confidence,
+        text: canvasVerification.rawText || '',
+        imageUrl: canvasImageUrl,
+        result: canvasVerification as ITaiwanIdVerificationResult,
+      },
+      improvements: {
+        opencv: opencvImprovement,
+        canvas: canvasImprovement,
+      },
     });
   };
 
@@ -165,14 +228,13 @@ export default function App() {
 
         {/* Upload Area */}
         <div
-          className="border-3 border-dashed border-gray-300 rounded-xl p-12 text-center cursor-pointer hover:border-purple-500 hover:bg-purple-50 transition-all"
+          className="border border-dashed border-gray-900 rounded-xl p-12 text-center cursor-pointer hover:border-purple-500 hover:bg-purple-50 transition-all"
           onClick={() => fileInputRef.current?.click()}
           onDrop={handleDrop}
           onDragOver={(e) => e.preventDefault()}
         >
           <div className="text-6xl mb-4">📄</div>
-          <p className="text-gray-700 mb-2">點擊選擇圖片或拖曳至此</p>
-          <p className="text-sm text-gray-500">支援 JPG, PNG</p>
+          <p className="text-gray-700 mb-2">點擊上傳</p>
           <input
             ref={fileInputRef}
             type="file"
@@ -185,7 +247,6 @@ export default function App() {
         {/* Preview */}
         {previewUrl && (
           <div className="mt-6">
-            <img src={previewUrl} alt="Preview" className="w-full rounded-lg shadow-md mb-4" />
             <button
               onClick={handleVerify}
               disabled={verifying}
@@ -193,6 +254,8 @@ export default function App() {
             >
               {verifying ? '處理中...' : '開始驗證'}
             </button>
+
+            <img src={previewUrl} alt="Preview" className="w-full rounded-lg shadow-md my-4" />
           </div>
         )}
 
@@ -207,11 +270,11 @@ export default function App() {
         {/* Comparison Results */}
         {comparisonData && !verifying && (
           <div className="mt-6">
-            <h3 className="text-2xl font-bold mb-4 text-center">對比結果</h3>
+            <h3 className="text-2xl font-bold mb-4 text-center">對比結果（三種模式）</h3>
 
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
               {/* Original Image */}
-              <div className="border border-gray-300 rounded-lg p-4">
+              <div className="border border-gray-300 rounded-lg p-4 bg-gray-50">
                 <h4 className="text-lg font-semibold mb-3 text-gray-700">原始圖片</h4>
                 <img
                   src={comparisonData.original.imageUrl}
@@ -219,90 +282,111 @@ export default function App() {
                   className="w-full rounded mb-3"
                 />
                 <div className="space-y-2 text-sm">
-                  <div className="bg-gray-100 p-2 rounded">
+                  <div className="bg-white p-2 rounded">
                     <strong>信心度：</strong>
                     <span className="text-lg font-bold ml-2">
                       {comparisonData.original.confidence.toFixed(2)}%
                     </span>
                   </div>
-                  <div className="bg-gray-100 p-2 rounded">
+                  {comparisonData.original.result?.extractedData && (
+                    <>
+                      <div className="bg-blue-50 p-2 rounded border border-blue-200">
+                        <strong>身分證字號：</strong>
+                        <span className="ml-2 font-mono text-xs">
+                          {comparisonData.original.result.extractedData.idNumber}
+                        </span>
+                      </div>
+                      <div className="bg-blue-50 p-2 rounded border border-blue-200">
+                        <strong>發證地區：</strong>
+                        <span className="ml-2 text-xs">
+                          {comparisonData.original.result.extractedData.areaName || 'N/A'}
+                        </span>
+                      </div>
+                    </>
+                  )}
+                  <div className="bg-white p-2 rounded">
                     <strong>辨識文字：</strong>
-                    <div className="mt-1 text-xs font-mono bg-white p-2 rounded max-h-32 overflow-y-auto">
-                      {comparisonData.original.text.substring(0, 200) || '無法辨識'}
+                    <div className="mt-1 text-xs font-mono bg-gray-100 p-2 rounded max-h-24 overflow-y-auto">
+                      {comparisonData.original.text.substring(0, 150) || '無法辨識'}
                     </div>
                   </div>
                 </div>
               </div>
 
-              {/* Enhanced Image */}
+              {/* OpenCV Enhanced */}
               <div className="border border-purple-300 rounded-lg p-4 bg-purple-50">
-                <h4 className="text-lg font-semibold mb-3 text-purple-700">增強後圖片</h4>
+                <h4 className="text-lg font-semibold mb-3 text-purple-700">OpenCV 增強</h4>
                 <img
-                  src={comparisonData.enhanced.imageUrl}
-                  alt="Enhanced"
+                  src={comparisonData.opencv.imageUrl}
+                  alt="OpenCV Enhanced"
                   className="w-full rounded mb-3"
                 />
                 <div className="space-y-2 text-sm">
                   <div className="bg-white p-2 rounded">
-                    <strong>處理方法：</strong>
-                    <span className="ml-2">{comparisonData.enhanced.method}</span>
-                  </div>
-                  <div className="bg-white p-2 rounded">
                     <strong>信心度：</strong>
                     <span className="text-lg font-bold ml-2">
-                      {comparisonData.enhanced.confidence.toFixed(2)}%
+                      {comparisonData.opencv.confidence.toFixed(2)}%
                     </span>
                   </div>
+
+                  <div className="bg-green-50 p-2 rounded border border-green-200">
+                    <strong>身分證字號：</strong>
+                    <span className="ml-2 font-mono text-xs">
+                      {comparisonData?.opencv?.result?.extractedData?.idNumber || 'N/A'}
+                    </span>
+                  </div>
+                  <div className="bg-green-50 p-2 rounded border border-green-200">
+                    <strong>發證地區：</strong>
+                    <span className="ml-2 text-xs">
+                      {comparisonData?.opencv?.result?.extractedData?.areaName || 'N/A'}
+                    </span>
+                  </div>
+
                   <div className="bg-white p-2 rounded">
                     <strong>辨識文字：</strong>
-                    <div className="mt-1 text-xs font-mono bg-gray-50 p-2 rounded max-h-32 overflow-y-auto">
-                      {comparisonData.enhanced.text.substring(0, 200) || '無法辨識'}
+                    <div className="mt-1 text-xs font-mono bg-gray-100 p-2 rounded max-h-24 overflow-y-auto">
+                      {comparisonData.opencv.text.substring(0, 150) || 'N/A'}
                     </div>
                   </div>
                 </div>
               </div>
-            </div>
 
-            {/* Improvement Summary */}
-            <div
-              className={`mt-6 p-6 rounded-lg text-center ${
-                comparisonData.improvement > 0
-                  ? 'bg-green-50 border-2 border-green-400'
-                  : comparisonData.improvement < 0
-                    ? 'bg-red-50 border-2 border-red-400'
-                    : 'bg-gray-50 border-2 border-gray-400'
-              }`}
-            >
-              <div className="text-4xl mb-2">
-                {comparisonData.improvement > 0
-                  ? '📈'
-                  : comparisonData.improvement < 0
-                    ? '📉'
-                    : '➡️'}
-              </div>
-              <h4 className="text-xl font-bold mb-2">
-                {comparisonData.improvement > 0
-                  ? '✅ 圖片增強有效！'
-                  : comparisonData.improvement < 0
-                    ? '⚠️ 增強後反而下降'
-                    : '➡️ 無明顯變化'}
-              </h4>
-              <p className="text-3xl font-bold">
-                {comparisonData.improvement > 0 ? '+' : ''}
-                {comparisonData.improvement.toFixed(2)}%
-              </p>
-              <p className="text-sm text-gray-600 mt-2">信心度變化</p>
+              {/* Canvas API Enhanced */}
+              <div className="border border-blue-300 rounded-lg p-4 bg-blue-50">
+                <h4 className="text-lg font-semibold mb-3 text-blue-700">Canvas API 增強</h4>
+                <img
+                  src={comparisonData.canvas.imageUrl}
+                  alt="Canvas Enhanced"
+                  className="w-full rounded mb-3"
+                />
+                <div className="space-y-2 text-sm">
+                  <div className="bg-white p-2 rounded">
+                    <strong>信心度：</strong>
+                    <span className="text-lg font-bold ml-2">
+                      {comparisonData.canvas.confidence.toFixed(2)}%
+                    </span>
+                  </div>
 
-              <div className="mt-4 text-sm text-gray-700">
-                <p>
-                  {comparisonData.improvement > 5
-                    ? '圖片增強顯著提升了 OCR 辨識品質！'
-                    : comparisonData.improvement > 0
-                      ? '圖片增強略微提升了辨識品質。'
-                      : comparisonData.improvement < -5
-                        ? '增強反而降低了品質，可能需要調整參數。'
-                        : '增強效果不明顯，原始圖片可能已經很清晰。'}
-                </p>
+                  <div className="bg-green-50 p-2 rounded border border-green-200">
+                    <strong>身分證字號：</strong>
+                    <span className="ml-2 font-mono text-xs">
+                      {comparisonData?.canvas?.result?.extractedData?.idNumber || 'N/A'}
+                    </span>
+                  </div>
+                  <div className="bg-green-50 p-2 rounded border border-green-200">
+                    <strong>發證地區：</strong>
+                    <span className="ml-2 text-xs">
+                      {comparisonData?.canvas?.result?.extractedData?.areaName || 'N/A'}
+                    </span>
+                  </div>
+
+                  <div className="bg-white p-2 rounded">
+                    <strong>辨識文字：</strong>
+                    <div className="mt-1 text-xs font-mono bg-gray-100 p-2 rounded max-h-24 overflow-y-auto">
+                      {comparisonData.canvas.text.substring(0, 150) || 'N/A'}
+                    </div>
+                  </div>
+                </div>
               </div>
             </div>
           </div>
@@ -318,22 +402,18 @@ export default function App() {
             }`}
           >
             <h3 className="text-xl font-bold mb-4">
-              {result.isValid ? '✅ 驗證成功' : '❌ 驗證失敗'}
+              {result.isValid ? '驗證結果' : '❌ 驗證失敗'}
             </h3>
 
             {result.isValid ? (
               <>
                 <div className="bg-white bg-opacity-50 rounded p-3 mb-3">
-                  <strong>身分證字號：</strong>
-                  {result.extractedData?.idNumber || 'N/A'}
-                </div>
-                <div className="bg-white bg-opacity-50 rounded p-3 mb-3">
-                  <strong>發證地區：</strong>
-                  {result.extractedData?.areaName || 'N/A'}
-                </div>
-                <div className="bg-white bg-opacity-50 rounded p-3 mb-3">
                   <strong>信心分數：</strong>
                   {result.confidence.toFixed(2)}%
+                </div>
+                <div className="bg-white bg-opacity-50 rounded p-3 mb-3">
+                  <strong>執行時間：</strong>
+                  {result.metadata.processingTime}ms
                 </div>
               </>
             ) : (
@@ -349,10 +429,12 @@ export default function App() {
               </div>
             )}
 
-            <div className="text-xs text-gray-600 mt-4">
-              處理時間：{result.metadata.processingTime}ms | 清晰度：
-              {result.metadata.sharpness.toFixed(2)} | 尺寸：{result.metadata.width}x
-              {result.metadata.height}
+            {/* 顯示提取的文字 */}
+            <div className="mt-4 bg-gray-100 rounded p-3">
+              <strong className="block mb-2">辨識文字：</strong>
+              <div className="text-xs font-mono bg-white p-2 rounded max-h-32 overflow-y-auto">
+                {result?.rawText?.substring(0, 200) || '無法辨識'}
+              </div>
             </div>
           </div>
         )}

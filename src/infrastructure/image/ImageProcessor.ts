@@ -7,15 +7,19 @@ import type {
 } from '../../domain/ports/IImageProcessor';
 import cv from '@techstark/opencv-js';
 
+export type EnhancementMode = 'none' | 'opencv' | 'canvas';
+
 /**
  * Enhanced Image processor with OpenCV.js integration
  */
 export class ImageProcessor implements IImageProcessor {
   private isNode: boolean;
   private cvReady = false;
+  private enhancementMode: EnhancementMode;
 
-  constructor() {
+  constructor(enhancementMode: EnhancementMode = 'none') {
     this.isNode = typeof window === 'undefined';
+    this.enhancementMode = enhancementMode;
 
     // 在瀏覽器環境初始化 OpenCV
     if (!this.isNode) {
@@ -23,8 +27,16 @@ export class ImageProcessor implements IImageProcessor {
     }
   }
 
+  setEnhancementMode(mode: EnhancementMode): void {
+    this.enhancementMode = mode;
+  }
+
+  getEnhancementMode(): EnhancementMode {
+    return this.enhancementMode;
+  }
+
   /**
-   * 初始化 OpenCV.js（簡化版）
+   * 初始化 OpenCV.js
    */
   private async initializeOpenCV(): Promise<void> {
     try {
@@ -33,7 +45,7 @@ export class ImageProcessor implements IImageProcessor {
         return;
       }
 
-      // 等待 10 秒（POC 版本）
+      // 等待 10 秒
       await new Promise<void>((resolve) => {
         const timeout = setTimeout(() => {
           clearInterval(checkInterval);
@@ -62,29 +74,66 @@ export class ImageProcessor implements IImageProcessor {
     const { imageData, width, height } = await this.loadImage(image);
     const aspectRatio = width / height;
 
-    try {
-      // OpenCV
-      const enhanced = this.enhanceWithOpenCV(imageData as ImageData);
-      const sharpness = this.calculateSharpnessWithOpenCV(enhanced);
-      console.log('✅ Using OpenCV enhancement');
+    if (this.enhancementMode === 'none') {
+      console.log('✅ Using original image');
 
-      // Canvas API
-      // const enhanced = this.enhanceWithCanvas(imageData);
-      // const sharpness = this.calculateSharpnessWithCanvas(enhanced);
-      // console.log('✅ Using Canvas API enhancement');
       return {
-        data: enhanced,
+        data: imageData,
         width,
         height,
         aspectRatio,
-        sharpness,
+        sharpness: 100,
         isValid: true,
         errors: [],
       };
-    } catch (error) {
-      console.warn('⚠️ Canvas API processing failed:', error);
     }
 
+    // 使用 OpenCV
+    if (this.enhancementMode === 'opencv') {
+      try {
+        if (!this.cvReady || !cv) {
+          throw new Error('OpenCV not ready');
+        }
+        const enhanced = this.enhanceWithOpenCV(imageData as ImageData);
+        const sharpness = this.calculateSharpnessWithOpenCV(enhanced);
+        console.log('✅ Using OpenCV enhancement');
+
+        return {
+          data: enhanced,
+          width,
+          height,
+          aspectRatio,
+          sharpness,
+          isValid: true,
+          errors: [],
+        };
+      } catch (error) {
+        console.warn('⚠️ OpenCV enhancement failed, using original:', error);
+      }
+    }
+
+    // 使用 Canvas API
+    if (this.enhancementMode === 'canvas') {
+      try {
+        const enhanced = this.enhanceWithCanvas(imageData as ImageData);
+        const sharpness = this.calculateSharpnessWithCanvas(enhanced);
+        console.log('✅ Using Canvas API enhancement');
+
+        return {
+          data: enhanced,
+          width,
+          height,
+          aspectRatio,
+          sharpness,
+          isValid: true,
+          errors: [],
+        };
+      } catch (error) {
+        console.warn('⚠️ Canvas enhancement failed, using original:', error);
+      }
+    }
+
+    // Fallback: 返回原始圖像
     return {
       data: imageData,
       width,
@@ -96,79 +145,61 @@ export class ImageProcessor implements IImageProcessor {
     };
   }
 
-  /**
-   * 使用 OpenCV 增強圖像（針對 OCR 優化）
-   */
   private enhanceWithOpenCV(imageData: ImageData): ImageData {
     if (!cv) throw new Error('OpenCV not initialized');
 
     let src: any = null;
+    let resized: any = null;
     let gray: any = null;
     let denoised: any = null;
-    let binary: any = null;
-    let morphed: any = null;
+    let rgba: any = null;
 
     try {
-      // 1. 從 ImageData 建立 Mat
+      // 1. ImageData -> Mat
       src = cv.matFromImageData(imageData);
 
-      // 2. 灰階化
+      // 2. 小幅放大 (約 1.3~1.5 倍就好)
+      const scale = 1.4;
+      resized = new cv.Mat();
+      cv.resize(src, resized, new cv.Size(0, 0), scale, scale, cv.INTER_CUBIC);
+
+      // 3. 灰階 (灰階化)
       gray = new cv.Mat();
-      cv.cvtColor(src, gray, cv.COLOR_RGBA2GRAY);
+      cv.cvtColor(resized, gray, cv.COLOR_RGBA2GRAY);
 
-      // 3. 降噪（去除雜訊）
+      // 4. 溫和去噪：雙邊濾波 (保留文字邊界)
       denoised = new cv.Mat();
-      cv.GaussianBlur(gray, denoised, new cv.Size(3, 3), 0);
+      cv.bilateralFilter(gray, denoised, 3, 50, 50);
 
-      // 4. 自適應二值化（最重要：將文字與背景分離）
-      binary = new cv.Mat();
-      cv.adaptiveThreshold(
-        denoised,
-        binary,
-        255,
-        cv.ADAPTIVE_THRESH_GAUSSIAN_C,
-        cv.THRESH_BINARY,
-        11, // blockSize: 局部區域大小
-        2 // C: 常數調整值
-      );
+      // ⚠️ 這裡暫時不做 equalizeHist / threshold
+      // 讓 Tesseract 自己決定二值化
 
-      // 5. 形態學操作：閉運算（填補文字斷裂）
-      morphed = new cv.Mat();
-      const kernel = cv.getStructuringElement(cv.MORPH_RECT, new cv.Size(2, 2));
-      cv.morphologyEx(binary, morphed, cv.MORPH_CLOSE, kernel);
-      kernel.delete();
+      // 5. GRAY -> RGBA
+      rgba = new cv.Mat();
+      cv.cvtColor(denoised, rgba, cv.COLOR_GRAY2RGBA);
 
-      // 6. 轉回 ImageData
+      // 6. 丟回 canvas 變成 ImageData
       const canvas = document.createElement('canvas');
-      canvas.width = imageData.width;
-      canvas.height = imageData.height;
+      canvas.width = rgba.cols;
+      canvas.height = rgba.rows;
       canvas.id = `opencv-temp-${Date.now()}`;
       document.body.appendChild(canvas);
 
       try {
-        // 將 Mat 繪製到 canvas
-        cv.imshow(canvas.id, morphed);
-
+        cv.imshow(canvas.id, rgba);
         const ctx = canvas.getContext('2d');
-        if (!ctx) {
-          throw new Error('Failed to get canvas context');
-        }
+        if (!ctx) throw new Error('Failed to get canvas context');
 
-        // 從 canvas 取得增強後的 ImageData
-        const enhancedImageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
-
-        return enhancedImageData;
+        return ctx.getImageData(0, 0, canvas.width, canvas.height);
       } finally {
-        // 清理臨時 canvas
         document.body.removeChild(canvas);
       }
     } finally {
-      // 清理記憶體（重要！）
       if (src) src.delete();
+      if (resized) resized.delete();
       if (gray) gray.delete();
       if (denoised) denoised.delete();
-      if (binary) binary.delete();
-      if (morphed) morphed.delete();
+      if (rgba) rgba.delete();
     }
   }
 
@@ -214,40 +245,55 @@ export class ImageProcessor implements IImageProcessor {
     }
   }
 
-  /**
-   * 使用 Canvas API 增強圖像（不依賴 OpenCV）
-   */
   private enhanceWithCanvas(imageData: ImageData): ImageData {
     const canvas = document.createElement('canvas');
-    canvas.width = imageData.width;
-    canvas.height = imageData.height;
+    
+    // 1. 放大：Canvas 縮放演算法通常不如 OpenCV，但還是放大一點比較好識別
+    const scale = 1.5;
+    canvas.width = Math.round(imageData.width * scale);
+    canvas.height = Math.round(imageData.height * scale);
     const ctx = canvas.getContext('2d');
 
-    if (!ctx) {
-      throw new Error('Failed to get canvas context');
-    }
+    if (!ctx) throw new Error('Failed to get canvas context');
 
-    // 1. 繪製原始圖像
-    ctx.putImageData(imageData, 0, 0);
+    // 使用高品質縮放
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
+
+    // 繪製並放大
+    const tempCanvas = document.createElement('canvas');
+    tempCanvas.width = imageData.width;
+    tempCanvas.height = imageData.height;
+    const tempCtx = tempCanvas.getContext('2d');
+    if (!tempCtx) throw new Error('Failed to get temp canvas context');
+    tempCtx.putImageData(imageData, 0, 0);
+
+    ctx.drawImage(tempCanvas, 0, 0, canvas.width, canvas.height);
+
+    // 取出放大後的影像
+    let processed = ctx.getImageData(0, 0, canvas.width, canvas.height);
 
     // 2. 灰階化
-    const grayImageData = this.toGrayscale(imageData);
-    ctx.putImageData(grayImageData, 0, 0);
+    processed = this.toGrayscale(processed);
 
-    // 3. 增強對比度（CLAHE 模擬）
-    const contrastEnhanced = this.enhanceContrastCanvas(grayImageData);
-    ctx.putImageData(contrastEnhanced, 0, 0);
+    // 3. 亮度調整 (稍微調亮，避免太暗)
+    processed = this.enhanceBrightness(processed, 10);
 
-    // 4. 銳化
-    const sharpened = this.sharpenCanvas(contrastEnhanced);
-    ctx.putImageData(sharpened, 0, 0);
+    // 4. 對比度增強 (簡單線性對比度)
+    // 之前的直方圖均衡化可能太強烈，改用簡單的對比度調整
+    processed = this.enhanceContrastSimple(processed, 1.2); // 1.2倍對比
 
-    // 5. 二值化（Otsu's method 模擬）
-    const binary = this.binarizeCanvas(sharpened);
+    // 5. 銳化
+    processed = this.sharpenCanvas(processed);
 
-    return binary;
+    // 6. 二值化 (Canvas 模式下，二值化通常能幫助 Tesseract，因為 Canvas 的灰階對比可能不夠好)
+    // 但為了避免斷字，我們使用一個較保守的閾值，或者乾脆不二值化，讓 Tesseract 處理
+    // 測試結果顯示 Canvas 模式很差，可能是二值化閾值問題。
+    // 這次嘗試 *不* 二值化，給 Tesseract 灰階圖。
+    
+    ctx.putImageData(processed, 0, 0);
+    return processed;
   }
-
   /**
    * 灰階化
    */
