@@ -1,3 +1,4 @@
+/// <reference types="./vite-env.d.ts" />
 import React, { useState, useEffect, useRef, type ChangeEvent, type DragEvent } from 'react';
 import {
   DocIdVerifier,
@@ -17,7 +18,7 @@ const verifier = new DocIdVerifier({
   // Vision API
   ocrProvider: 'vision',
   visionConfig: {
-    apiKey: '',
+    apiKey: import.meta.env.VITE_VISION_API_KEY || '',
     languageHints: ['zh-TW', 'en'],
   },
 });

@@ -1,40 +1,39 @@
 # React App Example
 
-這是使用 DocID Verifier 的 React 範例。
+React example using DocID Verifier.
 
-## 開發模式（不需要 build）
+## Development
 
-在此資料夾執行：
+Run in this directory:
 
 ```bash
-# 安裝依賴（首次）
+# Install dependencies (first time)
 npm install
 
-# 啟動 React 開發伺服器
+# Start dev server
 npm run dev
 ```
 
-瀏覽器開啟 `http://localhost:3000`
+Open `http://localhost:3000` in browser.
 
-## 工作原理
+## Setup
 
-- 本 example 有自己的 `package.json`，不影響主專案
-- 使用 Vite 作為開發伺服器
-- 透過 `vite.config.ts` 的 alias，`@jko/docid-verifier` 直接指向 `../../src/index.ts`
-- 修改上層 `src/` 的程式碼會即時 hot reload
-- **無需 build**，直接讀取 TypeScript 原始碼
+1. Copy `.env.example` to `.env`
+2. Add your Google Vision API key to `.env`:
+   ```
+   VITE_VISION_API_KEY=your_api_key_here
+   ```
 
-## 功能
+## How It Works
 
-- ✅ 拖曳上傳圖片
-- ✅ 即時預覽
-- ✅ 驗證台灣身分證
-- ✅ 顯示驗證結果
-- ✅ 錯誤處理
-- ✅ Hot Module Replacement (HMR)
+- Separate `package.json` from main project
+- Uses Vite dev server
+- Alias `@library/docid-verifier` points to `../../src/index.ts` via `vite.config.ts`
+- Hot reload when modifying `src/` code
+- **No build required** - reads TypeScript source directly
 
-## 注意事項
+## Notes
 
-- Tesseract.js 會自動從 CDN 載入語言檔
-- 首次載入可能需要幾秒鐘
-- 使用 Tailwind CDN（生產環境建議改用編譯版本）
+- Tesseract.js loads language files from CDN
+- First load may take a few seconds
+- Uses Tailwind CDN (use compiled version for production)
